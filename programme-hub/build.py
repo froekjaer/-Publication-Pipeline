@@ -9,7 +9,11 @@ def build(project, output, commit, pipeline_commit, overlay=False, language="en"
     src=project/'publication/rc1' if language=="en" else project/'publication/rc1/da'
     cfg=json.loads((src/'publication.json').read_text())
     allow=['book.md','executive-summary.md','slides.json','presentation.pptx','presentation.pdf']
+    has_pilot=language=='da' and cfg['source_files']==allow+['pilot.md']
+    if has_pilot: allow.append('pilot.md')
     if cfg['source_files']!=allow: raise ValueError('Unexpected public source allowlist')
+    pilot_url=cfg.get('pilot_url','')
+    if pilot_url and pilot_url!='https://froekjaer.github.io/collaborative-intelligence/da/pilot/': raise ValueError('Unexpected pilot URL')
     for name in ['publication.json',*allow]:
         p=src/name
         if not p.is_file() or p.is_symlink(): raise ValueError(f'Missing or unsafe source: {name}')
@@ -59,14 +63,18 @@ def build(project, output, commit, pipeline_commit, overlay=False, language="en"
         if 'feature' in cfg:
             f=cfg['feature']
             feature='<section class="feature" aria-labelledby="feature-title"><div class="eyebrow">'+tr('Human opportunity · V2 RC1')+'</div><h2 id="feature-title">'+esc(f['title'])+'</h2><p>'+esc(f['lead'])+'</p><div class="grid">'+''.join('<section class="card"><h3>'+esc(a)+'</h3><p>'+esc(b)+'</p></section>' for a,b in f['examples'])+'</div><p><strong>'+esc(f['commitment'])+'</strong></p><p class="quiet">'+esc(f['evidence'])+'</p><a class="button" href="'+prefix+'book/#'+esc(f['anchor'])+'">'+tr('Read the full chapter')+'</a></section>'
-        return hero+feature+pubs+points+peers+refs
+        pilot=''
+        if pilot_url:
+            pilot='<section class="feature" aria-labelledby="pilot-title"><div class="eyebrow">Dansk forskningsoplæg · DK-PILOT-01</div><h2 id="pilot-title">Fra idé til dansk pilotprojekt</h2><p>Et selvstændigt forslag til samdesign, syntetisk afprøvning og senere uafhængig sammenligning af AI-støttet deltagelse med eksisterende dansk støtte. Ingen deltagere eller intervention er godkendt.</p><a class="button" href="'+esc(pilot_url)+'">Læs pilotoplægget</a></section>'
+        return hero+feature+pilot+pubs+points+peers+refs
     (dest/'index.html').write_text(page(cfg['title'],landing(legacy='../legacy-index.html' if overlay or da else ('legacy-index.html' if (project/'index.html').exists() else ''))))
-    for sub,stem in [('book','book'),('brief','executive-summary')]:
+    documents=[('book','book'),('brief','executive-summary')] + ([('pilot','pilot')] if has_pilot else [])
+    for sub,stem in documents:
         folder=dest/sub;folder.mkdir(exist_ok=True)
         md=src/(stem+'.md');shutil.copyfile(md,folder/md.name)
         body=subprocess.check_output(['pandoc','-f','gfm-raw_html','-t','html5',str(md)],text=True)
         links=f'<div class="links"><a href="{stem}.pdf">PDF</a><a href="{stem}.md">{tr("Markdown source")}</a>'+('<a href="book.epub">EPUB</a>' if sub=='book' else '')+'</div>'
-        (folder/'index.html').write_text(page('Book' if sub=='book' else 'Executive summary',links+'<article>'+body+'</article>','../'))
+        (folder/'index.html').write_text(page('Book' if sub=='book' else ('Dansk pilotoplæg' if sub=='pilot' else 'Executive summary'),links+'<article>'+body+'</article>','../'))
         if shutil.which('weasyprint'):
             run('weasyprint',str(folder/'index.html'),str(folder/(stem+'.pdf')))
         else:
@@ -81,7 +89,7 @@ def build(project, output, commit, pipeline_commit, overlay=False, language="en"
     deck=json.loads((src/'slides.json').read_text()); outline=''.join('<section class="card"><h3>'+esc(t)+'</h3><p>'+esc(s)+'</p><ul>'+''.join('<li><strong>'+esc(a)+'</strong> — '+esc(b)+'</li>' for a,b in rows)+'</ul></section>' for t,s,rows in deck['deck'])
     (d/'index.html').write_text(page('Presentation','<h1>'+tr('Presentation')+'</h1><p>'+status+'</p><div class="links"><a class="button" href="presentation.pptx">PowerPoint</a><a href="presentation.pdf">'+tr('PDF slides')+'</a></div><h2>'+tr('Accessible slide outline')+'</h2>'+outline,'../'))
     manifest=dest/'manifests';manifest.mkdir(exist_ok=True)
-    (dest/'publication-catalog.json').write_text(json.dumps({'edition':cfg['edition'],'status':cfg['status'],'publications':['brief/','book/','presentation/']},indent=2)+'\n')
+    (dest/'publication-catalog.json').write_text(json.dumps({'edition':cfg['edition'],'status':cfg['status'],'publications':['brief/','book/','presentation/']+(['pilot/'] if has_pilot else [])},indent=2)+'\n')
     assets={str(p.relative_to(dest)):sha(p) for p in sorted(dest.rglob('*')) if p.is_file() and p.name not in ['publication-manifest.json','SHA256SUMS','legacy-index.html']}
     (manifest/'publication-manifest.json').write_text(json.dumps({'language':language,'repository':cfg['repository'],'source_commit':commit,'foundation_commit':cfg['source_commit'],'pipeline_commit':pipeline_commit,'status':cfg['status'],'inputs':{n:sha(src/n) for n in ['publication.json',*allow]},'outputs':assets,'pdf_renderer':'weasyprint' if shutil.which('weasyprint') else 'pandoc/LibreOffice','deck':'checked-in native slide artifact, copied unchanged','limits':'Editorial RC1; not validated or canonical.'},indent=2)+'\n')
     (dest/'SHA256SUMS').write_text(''.join(f'{sha(dest/n)}  {n}\n' for n in [*assets,'manifests/publication-manifest.json']))
