@@ -35,7 +35,11 @@ def build(project, output, commit, pipeline_commit, overlay=False):
         refs='<h2>Sources and status</h2><ul>'+''.join(f'<li><a href="{esc(b)}">{esc(a)}</a></li>' for a,b in cfg['sources'])+'</ul><p>Editorial reading edition, not a validated release or a new canonical baseline. Private review records are not part of this publication.</p>'
         if legacy: refs+=f'<p><a href="{legacy}">Previous Foundation publications and resources</a></p>'
         if cfg['repository'].endswith('/mission-framework'):refs+='<p><a href="https://github.com/froekjaer/mission-framework/blob/main/docs/operational/AI-BEHAVIOURAL-PREAMBLE.md">Canonical AI behavioural preamble</a></p>'
-        return hero+pubs+points+peers+refs
+        feature=''
+        if 'feature' in cfg:
+            f=cfg['feature']
+            feature='<section class="feature" aria-labelledby="feature-title"><div class="eyebrow">Human opportunity · V2 RC1</div><h2 id="feature-title">'+esc(f['title'])+'</h2><p>'+esc(f['lead'])+'</p><div class="grid">'+''.join('<section class="card"><h3>'+esc(a)+'</h3><p>'+esc(b)+'</p></section>' for a,b in f['examples'])+'</div><p><strong>'+esc(f['commitment'])+'</strong></p><p class="quiet">'+esc(f['evidence'])+'</p><a class="button" href="'+prefix+'book/#'+esc(f['anchor'])+'">Read the full chapter</a></section>'
+        return hero+feature+pubs+points+peers+refs
     (dest/'index.html').write_text(page(cfg['title'],landing(legacy='../legacy-index.html' if overlay else ('legacy-index.html' if (project/'index.html').exists() else ''))))
     for sub,stem in [('book','book'),('brief','executive-summary')]:
         folder=dest/sub;folder.mkdir(exist_ok=True)
