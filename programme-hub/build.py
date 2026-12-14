@@ -36,7 +36,7 @@ def build(project, output, commit, pipeline_commit, overlay=False):
         if legacy: refs+=f'<p><a href="{legacy}">Previous Foundation publications and resources</a></p>'
         if cfg['repository'].endswith('/mission-framework'):refs+='<p><a href="https://github.com/froekjaer/mission-framework/blob/main/docs/operational/AI-BEHAVIOURAL-PREAMBLE.md">Canonical AI behavioural preamble</a></p>'
         return hero+pubs+points+peers+refs
-    (dest/'index.html').write_text(page(cfg['title'],landing(legacy='../legacy-index.html' if overlay else 'legacy-index.html')))
+    (dest/'index.html').write_text(page(cfg['title'],landing(legacy='../legacy-index.html' if overlay else ('legacy-index.html' if (project/'index.html').exists() else ''))))
     for sub,stem in [('book','book'),('brief','executive-summary')]:
         folder=dest/sub;folder.mkdir(exist_ok=True)
         md=src/(stem+'.md');shutil.copyfile(md,folder/md.name)
@@ -46,7 +46,11 @@ def build(project, output, commit, pipeline_commit, overlay=False):
         if shutil.which('weasyprint'):
             run('weasyprint',str(folder/'index.html'),str(folder/(stem+'.pdf')))
         else:
-            run('pandoc','-f','gfm-raw_html',str(md),'--pdf-engine=xelatex','-V','geometry:margin=20mm','-V','fontsize=11pt','-o',str(folder/(stem+'.pdf')))
+            with tempfile.TemporaryDirectory() as tmp:
+                tmp=P(tmp); doc=tmp/(stem+'.docx')
+                run('pandoc','-f','gfm-raw_html',str(md),'-o',str(doc))
+                run('soffice','-env:UserInstallation='+ (tmp/'profile').as_uri(),'--headless','--convert-to','pdf','--outdir',str(tmp),str(doc))
+                shutil.copyfile(tmp/(stem+'.pdf'),folder/(stem+'.pdf'))
         if sub=='book':run('pandoc','-f','gfm-raw_html',str(md),'--metadata','title='+cfg['title']+' — V2 RC1','--metadata','lang=en','-o',str(folder/'book.epub'))
     d=dest/'presentation';d.mkdir(exist_ok=True)
     for f in ['presentation.pptx','presentation.pdf']:shutil.copyfile(src/f,d/f)
@@ -55,10 +59,17 @@ def build(project, output, commit, pipeline_commit, overlay=False):
     manifest=dest/'manifests';manifest.mkdir(exist_ok=True)
     (dest/'publication-catalog.json').write_text(json.dumps({'edition':cfg['edition'],'status':cfg['status'],'publications':['brief/','book/','presentation/']},indent=2)+'\n')
     assets={str(p.relative_to(dest)):sha(p) for p in sorted(dest.rglob('*')) if p.is_file() and p.name not in ['publication-manifest.json','SHA256SUMS','legacy-index.html']}
-    (manifest/'publication-manifest.json').write_text(json.dumps({'repository':cfg['repository'],'source_commit':commit,'foundation_commit':cfg['source_commit'],'pipeline_commit':pipeline_commit,'status':cfg['status'],'inputs':{n:sha(src/n) for n in ['publication.json',*allow]},'outputs':assets,'pdf_renderer':'weasyprint' if shutil.which('weasyprint') else 'pandoc/xelatex','deck':'checked-in native slide artifact, copied unchanged','limits':'Editorial RC1; not validated or canonical.'},indent=2)+'\n')
+    (manifest/'publication-manifest.json').write_text(json.dumps({'repository':cfg['repository'],'source_commit':commit,'foundation_commit':cfg['source_commit'],'pipeline_commit':pipeline_commit,'status':cfg['status'],'inputs':{n:sha(src/n) for n in ['publication.json',*allow]},'outputs':assets,'pdf_renderer':'weasyprint' if shutil.which('weasyprint') else 'pandoc/LibreOffice','deck':'checked-in native slide artifact, copied unchanged','limits':'Editorial RC1; not validated or canonical.'},indent=2)+'\n')
     (dest/'SHA256SUMS').write_text(''.join(f'{sha(dest/n)}  {n}\n' for n in [*assets,'manifests/publication-manifest.json']))
     if overlay:
         if (output/'index.html').exists():shutil.copyfile(output/'index.html',output/'legacy-index.html')
+        old_manifest=output/'manifests/publication-manifest.json'
+        if old_manifest.exists():
+            old=json.loads(old_manifest.read_text())
+            for entry in old.get('artefacts',[]):
+                if entry['path']=='index.html': entry['path']='legacy-index.html'
+            old_manifest.write_text(json.dumps(old,indent=2)+'\n')
+            (output/'manifests/SHA256SUMS').write_text(''.join(x['sha256']+'  '+x['path']+'\n' for x in old.get('artefacts',[])))
         (output/'index.html').write_text(page(cfg['title'],landing('v2/','legacy-index.html'),'v2/'))
     elif (project/'index.html').exists() and not (output/'legacy-index.html').exists():shutil.copyfile(project/'index.html',output/'legacy-index.html')
     (output/'.nojekyll').touch()
